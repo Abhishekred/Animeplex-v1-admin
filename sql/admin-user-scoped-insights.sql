@@ -30,6 +30,17 @@ BEGIN
    SELECT id,name,position,created_at FROM public.list_categories
    WHERE user_key=p_user_id::text ORDER BY position LIMIT 100
   ) t),'[]'::jsonb),
+  'subscriptions',coalesce((select jsonb_agg(to_jsonb(t)) from (
+    select title,source_name,mode,last_count,updated_at from public.subscriptions
+    where user_key=p_user_id::text and deleted_at is null order by updated_at desc limit 100
+  ) t),'[]'::jsonb),
+  'notification_summary',jsonb_build_object(
+    'active',(select count(*) from public.notifications where user_key=p_user_id::text and deleted_at is null),
+    'unread',(select count(*) from public.notifications where user_key=p_user_id::text and deleted_at is null and not seen),
+    'deleted',(select count(*) from public.notifications where user_key=p_user_id::text and deleted_at is not null),
+    'subscriptions',(select count(*) from public.subscriptions where user_key=p_user_id::text and deleted_at is null),
+    'deleted_profiles',(select count(*) from public.viewer_profile_deletions where user_key=p_user_id::text)
+  ),
   'profile_list_categories',coalesce((SELECT jsonb_agg(to_jsonb(t)) FROM (
    SELECT profile_id,id,name,position FROM public.profile_list_categories
    WHERE user_key=p_user_id::text ORDER BY profile_id,position LIMIT 100

@@ -219,6 +219,8 @@ export function usersPage(state) {
       ['Profile watch history',d.profile_watch_history,[['profile_id','Profile'],['show_title','Title'],['episode_number','Episode'],['position_ms','Position (ms)']]],
       ['Profile reading history',d.profile_reading_history,[['profile_id','Profile'],['title','Title'],['chapter_number','Chapter'],['pos','Progress']]],
       ['List category names',d.list_categories,[['name','Category'],['position','Order'],['created_at','Created']]],
+      ['Subscribed shows',d.subscriptions,[['title','Title'],['source_name','Source'],['mode','Mode'],['last_count','Episodes'],['updated_at','Last sync']]],
+      ['Notification and profile sync',d.notification_summary?[{...d.notification_summary}]:[],[['subscriptions','Subscriptions'],['active','Notifications'],['unread','Unread'],['deleted','Deleted notifications'],['deleted_profiles','Deleted profiles']]],
       ['Profile category names',d.profile_list_categories,[['profile_id','Profile'],['name','Category'],['position','Order']]],
     ];
     return '<div class="page-head"><div><div class="eyebrow">Account management · audited</div><h1 class="heading">'+col(u.display_name||u.email)+'</h1><p class="subtitle">'+col(u.email)+' · Last login '+date(u.last_sign_in_at)+'</p></div>'+
