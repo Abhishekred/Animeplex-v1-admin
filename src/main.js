@@ -171,7 +171,7 @@ function shell() {
       </div></div>
       <div class="content">
         ${state.error ? `<div class="alert warning" style="margin-bottom:22px">${icon('alert',19)} ${esc(state.error)}</div>` : ''}
-        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'catalogue' ? catalogueRemoteUiPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
+        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
       </div>
     </main></div>`;
 }
@@ -575,6 +575,64 @@ async function publishAdminRegion() {
   });
 }
 
+function yukiModelPage() {
+  const model=config().yuki_model;
+  const status=model && Number.isSafeInteger(model.bytes) ? 'Published · '+(model.bytes/1048576).toFixed(2)+' MB' : 'No model published';
+  return '<details class="card catalogue-tool"><summary>Yuki model upload</summary><form id="yuki-model-upload" class="card-body">'+
+    '<p>Upload a self-contained Yuki.vrm model for app users to download. This is a public model asset; do not upload private files. Maximum 50 MiB.</p>'+
+    '<p>'+esc(status)+'</p><label class="field-label">Yuki.vrm<input class="field" type="file" name="model" accept=".vrm" required></label>'+
+    '<button class="btn btn-primary" type="submit">Upload &amp; publish Yuki</button><progress id="yuki-upload-progress" hidden></progress>'+
+    '<p id="yuki-upload-status" role="status"></p></form></details>';
+}
+async function publishYukiModel(formElement) {
+  if(state.busy || !canManageUsers(state.member?.role))return;
+  const file=new FormData(formElement).get('model');
+  if(!(file instanceof File)||file.name!=='Yuki.vrm'||file.size<20||file.size>50*1048576) {
+    toast('Choose Yuki.vrm (maximum 50 MiB).',true);return;
+  }
+  if(!window.confirm('Publish this public Yuki model for all supported app users?'))return;
+  state.busy=true;
+  const status=formElement.querySelector('#yuki-upload-status');
+  const progress=formElement.querySelector('#yuki-upload-progress');
+  const submit=formElement.querySelector('button[type="submit"]');
+  if(submit)submit.disabled=true;
+  if(progress)progress.hidden=false;
+  try {
+    if(status)status.textContent='Validating VRM…';
+    const buffer=await file.arrayBuffer();
+    const view=new DataView(buffer);
+    if(view.getUint32(0,true)!==0x46546c67||view.getUint32(4,true)!==2||view.getUint32(8,true)!==file.size||
+       view.getUint32(16,true)!==0x4e4f534a)throw Error('Invalid binary VRM.');
+    const jsonSize=view.getUint32(12,true);
+    if(jsonSize<2||jsonSize>8*1048576||jsonSize>file.size-20)throw Error('Invalid VRM metadata.');
+    const metadata=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(buffer,20,jsonSize)));
+    if(!metadata.extensions||(!metadata.extensions.VRM&&!metadata.extensions.VRMC_vrm))throw Error('Missing VRM avatar extension.');
+    for(const entry of [...(metadata.buffers||[]),...(metadata.images||[])]) {
+      if(entry.uri&&!(typeof entry.uri==='string'&&entry.uri.startsWith('data:')))throw Error('Use a self-contained VRM without external resources.');
+    }
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');
+    const path=hash+'/Yuki.vrm';
+    const storage=supabase.storage.from('animeplex-yuki-models');
+    if(status)status.textContent='Uploading verified model…';
+    const {error:uploadError}=await storage.upload(path,file,{contentType:'application/octet-stream',cacheControl:'31536000',upsert:false});
+    if(uploadError) {
+      // Re-publishing an identical content-addressed asset is safe only
+      // after confirming that the existing object's actual bytes match.
+      const existing=await storage.download(path);
+      if(existing.error||!existing.data||existing.data.size!==file.size)throw uploadError;
+      const existingHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await existing.data.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
+      if(existingHash!==hash)throw Error('Existing model checksum mismatch.');
+    }
+    if(status)status.textContent='Publishing model…';
+    const {data,error}=await supabase.from('animeplex_update_config')
+      .update({yuki_model:{sha256:hash,bytes:file.size},updated_at:new Date().toISOString()})
+      .eq('id',true).select('yuki_model').single();
+    if(error||data?.yuki_model?.sha256!==hash)throw error||Error('Model publication not confirmed.');
+    toast('Yuki model published. App users can download it.');
+    await loadData({quiet:true});
+  } catch(error) {toast(errorMessage(error),true);if(status)status.textContent='Upload failed. Retry.';}
+  finally {state.busy=false;if(progress)progress.hidden=true;if(submit)submit.disabled=false;}
+}
 function catalogueRemoteUiPage() {
   const c=config().catalogue_ui || {};
   const check=(key,label,defaultValue=false)=>'<label class="field-label"><input type="checkbox" name="'+key+'" '+((c[key]??defaultValue)?'checked':'')+'> '+label+'</label>';
@@ -850,6 +908,7 @@ async function login(form) {
   await syncSession(data.user);
 }
 document.addEventListener('submit',async(e)=>{
+  if(e.target.id==='yuki-model-upload'){e.preventDefault();await publishYukiModel(e.target);return;}
   if(e.target.id==='catalogue-remote-ui'){
     e.preventDefault();
     if(state.busy || !canManageUsers(state.member?.role)) return;
