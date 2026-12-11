@@ -152,7 +152,7 @@ function shell() {
         ${nav('Streaming region','region','globe')}
         ${nav('About page','about','globe')}
         ${nav('Update settings','settings','sliders')}
-        ${canManageUsers(state.member?.role) ? nav('Users','users','users') + nav('Provider sources','providers','layers') + nav('Catalogue','catalogue','grid') : ''}
+        ${canManageUsers(state.member?.role) ? nav('Users','users','users') + nav('Provider sources','providers','layers') + nav('Catalogue','catalogue','grid') + nav('Notifications','notifications','bell') : ''}
       </div>
       <div class="nav-spacer"></div>
       <div class="side-status"><div class="side-status-title"><i class="online-dot" style="${c.enabled ? '' : 'background:#e8aa5d;box-shadow:0 0 9px #e8aa5d6b'}"></i> ${esc(stateLabel)}</div>
@@ -165,13 +165,13 @@ function shell() {
     </aside>
     <main class="main">
       <div class="topbar"><div class="mobile-top"><button type="button" class="icon-btn" data-action="menu" aria-label="Open menu">${icon('menu',22)}</button></div>
-      <div class="breadcrumb"><span>AnimePlex</span> ${icon('arrow',13)} <strong>${state.page === 'overview' ? 'Overview' : state.page === 'releases' ? 'Releases' : state.page === 'controls' ? 'Player controls' : state.page === 'region' ? 'Streaming region' : state.page === 'about' ? 'About page' : state.page === 'catalogue' ? 'Catalogue' : state.page === 'users' ? 'Users' : state.page === 'providers' ? 'Provider sources' : 'Update settings'}</strong></div>
+      <div class="breadcrumb"><span>AnimePlex</span> ${icon('arrow',13)} <strong>${state.page === 'overview' ? 'Overview' : state.page === 'releases' ? 'Releases' : state.page === 'controls' ? 'Player controls' : state.page === 'region' ? 'Streaming region' : state.page === 'about' ? 'About page' : state.page === 'notifications' ? 'Notifications' : state.page === 'catalogue' ? 'Catalogue' : state.page === 'users' ? 'Users' : state.page === 'providers' ? 'Provider sources' : 'Update settings'}</strong></div>
       <div class="bar-actions">${themeButton}<span class="bar-time">${esc(new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}))}</span>
         <div class="bar-chip">${icon('shield',15)} Secure workspace</div>
       </div></div>
       <div class="content">
         ${state.error ? `<div class="alert warning" style="margin-bottom:22px">${icon('alert',19)} ${esc(state.error)}</div>` : ''}
-        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
+        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'notifications' ? pushPage() : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
       </div>
     </main></div>`;
 }
@@ -636,6 +636,39 @@ async function publishYukiModel(formElement) {
   } catch(error) {toast(errorMessage(error),true);if(status)status.textContent='Upload failed. Retry.';}
   finally {state.busy=false;if(progress)progress.hidden=true;if(submit)submit.disabled=false;}
 }
+function pushPage() {
+  return '<div class="card"><div class="card-body"><h2>Firebase push notifications</h2>'+
+    '<p>Project: animeplex-7361c · Topic: all (all subscribed devices)</p>'+
+    '<form id="firebase-push"><label class="field-label">Title<input class="field" name="title" maxlength="100" required placeholder="AnimePlex"></label>'+
+    '<label class="field-label">Message<textarea class="field" name="body" maxlength="500" required rows="4"></textarea></label>'+
+    '<p id="firebase-push-status" role="status">Check sender before sending.</p>'+
+    '<button type="button" class="btn" id="firebase-push-check">Check Firebase</button> '+
+    '<button type="submit" class="btn btn-primary">Send to all devices</button></form></div></div>';
+}
+async function invokePush(payload) {
+  const {data,error}=await supabase.functions.invoke('admin-firebase-push',{body:payload});
+  if(error){let message=error.message;try{message=(await error.context.json()).error||message;}catch{}throw Error(message);}
+  if(data?.ok!==true)throw Error(data?.error||'Request failed');return data;
+}
+document.addEventListener('click',async e=>{
+  if(e.target.closest?.('#firebase-push-check')){
+    const status=document.querySelector('#firebase-push-status');
+    try {const data=await invokePush({action:'status'});if(status)status.textContent=data.configured?'Sender credential configured. Send a notification to verify FCM.':'Sender credential missing. Add ANIMEPLEX_FIREBASE_SERVICE_ACCOUNT in Supabase Edge Function Secrets.';}
+    catch(error){if(status)status.textContent=errorMessage(error);}
+  }
+});
+async function sendFirebasePush(form){
+  if(state.busy||!canManageUsers(state.member?.role))return;
+  const fields=new FormData(form),title=String(fields.get('title')||'').trim(),body=String(fields.get('body')||'').trim();
+  if(!title||!body)return;
+  if(!window.confirm('Send this notification to ALL subscribed AnimePlex devices?'))return;
+  const status=form.querySelector('#firebase-push-status'),button=form.querySelector('[type="submit"]');
+  state.busy=true;if(button)button.disabled=true;if(status)status.textContent='Sending…';
+  try{const result=await invokePush({action:'send',confirm:true,id:crypto.randomUUID(),title,body});
+    if(status)status.textContent='Accepted by Firebase. Device delivery is not guaranteed.';toast('Firebase accepted the notification.');}
+  catch(error){if(status)status.textContent=errorMessage(error);toast(errorMessage(error),true);}
+  finally{state.busy=false;if(button)button.disabled=false;}
+}
 function catalogueRemoteUiPage() {
   const c=config().catalogue_ui || {};
   const check=(key,label,defaultValue=false)=>'<label class="field-label"><input type="checkbox" name="'+key+'" '+((c[key]??defaultValue)?'checked':'')+'> '+label+'</label>';
@@ -911,6 +944,7 @@ async function login(form) {
   await syncSession(data.user);
 }
 document.addEventListener('submit',async(e)=>{
+  if(e.target.id==='firebase-push'){e.preventDefault();await sendFirebasePush(e.target);return;}
   if(e.target.id==='yuki-model-upload'){e.preventDefault();await publishYukiModel(e.target);return;}
   if(e.target.id==='catalogue-remote-ui'){
     e.preventDefault();
@@ -1137,7 +1171,7 @@ document.addEventListener('click',async(e)=>{
   }
   const page=e.target.closest('[data-page]')?.dataset.page;
   if(page&&['overview','releases','settings','controls','region','about','users','providers','catalogue'].includes(page)){
-    if (['users','providers','catalogue'].includes(page) && !canManageUsers(state.member?.role)) {
+    if (['users','providers','catalogue','notifications'].includes(page) && !canManageUsers(state.member?.role)) {
       toast('Owner/admin permission required.',true);return;
     }
     if(page==='catalogue') state.curatedLoading=true;
