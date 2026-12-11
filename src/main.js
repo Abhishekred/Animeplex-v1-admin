@@ -171,7 +171,7 @@ function shell() {
       </div></div>
       <div class="content">
         ${state.error ? `<div class="alert warning" style="margin-bottom:22px">${icon('alert',19)} ${esc(state.error)}</div>` : ''}
-        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'catalogue' ? curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
+        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'catalogue' ? catalogueRemoteUiPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
       </div>
     </main></div>`;
 }
@@ -575,6 +575,20 @@ async function publishAdminRegion() {
   });
 }
 
+function catalogueRemoteUiPage() {
+  const c=config().catalogue_ui || {};
+  const check=(key,label,defaultValue=false)=>'<label class="field-label"><input type="checkbox" name="'+key+'" '+((c[key]??defaultValue)?'checked':'')+'> '+label+'</label>';
+  return '<details class="card catalogue-tool"><summary>Catalogue remote UI</summary><form id="catalogue-remote-ui" class="card-body">'+
+    '<p>Optional controls. Disabled preserves the installed app’s original catalogue appearance. Only supported app versions read these flags.</p>'+
+    check('enabled','Enable remote catalogue UI')+
+    check('series_see_all','Web Series — See All button')+
+    check('series_count','Web Series — show count')+
+    check('glass_bottom','Clear liquid glass bottom dock on Catalogue Home')+
+    check('show_trending','Show Trending',true)+
+    '<label class="field-label">Movie columns<select class="field" name="movie_columns">'+
+    [2,3,4].map(n=>'<option value="'+n+'" '+(Number(c.movie_columns??3)===n?'selected':'')+'>'+n+'</option>').join('')+
+    '</select></label><button class="btn btn-primary" type="submit">Publish catalogue UI</button></form></details>';
+}
 function render() {
   if (!supabase) {
     root.innerHTML = `<div class="auth"><div class="auth-layout"><div class="auth-brand">${brand()}${themeButton}</div><div class="auth-card"><h1 class="auth-title">Connect Supabase</h1><p class="auth-copy">Public VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are required in Vercel environment settings. Never expose a service-role secret.</p></div></div></div>`;
@@ -836,6 +850,16 @@ async function login(form) {
   await syncSession(data.user);
 }
 document.addEventListener('submit',async(e)=>{
+  if(e.target.id==='catalogue-remote-ui'){
+    e.preventDefault();
+    if(state.busy || !canManageUsers(state.member?.role)) return;
+    const form=new FormData(e.target);
+    const columns=Number(form.get('movie_columns'));
+    if(![2,3,4].includes(columns)) return toast('Invalid movie column count.',true);
+    if(!window.confirm('Publish catalogue UI settings to supported AnimePlex apps?'))return;
+    await saveSettings({catalogue_ui:{version:1,enabled:form.has('enabled'),series_see_all:form.has('series_see_all'),series_count:form.has('series_count'),glass_bottom:form.has('glass_bottom'),show_trending:form.has('show_trending'),movie_columns:columns}},'Catalogue UI published.');
+    return;
+  }
   if(['curated-search','curated-publish','curated-defaults'].includes(e.target.id)){
     e.preventDefault();
     if(state.busy || !canManageUsers(state.member?.role))return;
