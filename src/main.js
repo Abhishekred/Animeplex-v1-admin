@@ -614,7 +614,10 @@ async function publishYukiModel(formElement) {
     const path=hash+'/Yuki.vrm';
     const storage=supabase.storage.from('animeplex-yuki-models');
     if(status)status.textContent='Uploading verified model…';
-    const {error:uploadError}=await storage.upload(path,file,{contentType:'application/octet-stream',cacheControl:'31536000',upsert:false});
+    // Android may label .vrm as x-world/x-vrml. Use the verified bytes
+    // with an explicit binary Blob so multipart upload cannot inherit it.
+    const binary=new Blob([buffer],{type:'application/octet-stream'});
+    const {error:uploadError}=await storage.upload(path,binary,{contentType:'application/octet-stream',cacheControl:'31536000',upsert:false});
     if(uploadError) {
       // Re-publishing an identical content-addressed asset is safe only
       // after confirming that the existing object's actual bytes match.
