@@ -583,7 +583,7 @@ function catalogueRemoteUiPage() {
     check('enabled','Enable remote catalogue UI')+
     check('series_see_all','Web Series — See All button')+
     check('series_count','Web Series — show count')+
-    check('glass_bottom','Clear liquid glass bottom dock on Catalogue Home')+
+    check('glass_bottom','Clear liquid glass — Catalogue dock, See All button and Series page bottom')+
     check('show_trending','Show Trending',true)+
     '<label class="field-label">Movie columns<select class="field" name="movie_columns">'+
     [2,3,4].map(n=>'<option value="'+n+'" '+(Number(c.movie_columns??3)===n?'selected':'')+'>'+n+'</option>').join('')+
