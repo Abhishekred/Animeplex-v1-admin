@@ -224,6 +224,20 @@ export async function loadYukiDiagnostics(db,state,id,fetcher=fetch) {
   }
   state.userDetail.yukiDiagnostics={available:payload.available===true,counts};
 }
+export async function loadYukiReports(db,state,id,fetcher=fetch) {
+  if(!canManageUsers(state.member?.role)||state.userDetail?.user?.id!==id)throw new Error('Open an authorized account profile first.');
+  const {data,error}=await db.auth.getSession();
+  if(error||!data?.session?.access_token)throw new Error('Sign in again.');
+  const response=await fetcher('https://animeplex-yuki.ttest.workers.dev/admin/diagnostics',{
+    method:'POST',credentials:'omit',cache:'no-store',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},
+    body:JSON.stringify({accountId:id,view:'reports'})
+  });
+  if(!response.ok)throw new Error('Reports unavailable or access denied.');
+  const payload=await response.json();
+  if(state.userDetail?.user?.id!==id)return;
+  state.userDetail.yukiReports=Array.isArray(payload.reports)?payload.reports.filter(r=>Number.isSafeInteger(r.id)&&typeof r.excerpt==='string'&&r.excerpt.length<=500&&Number.isSafeInteger(r.created_at)).slice(0,10):[];
+}
 function yukiDiagnosticsCard(d,u){
   const diag=d.yukiDiagnostics;
   const labels=[['chat','Chat requests'],['credential_block','Blocked credential outputs'],['feedback_good','Positive feedback'],['feedback_bad','Negative feedback']];
@@ -231,6 +245,9 @@ function yukiDiagnosticsCard(d,u){
     '<p class="subtitle">Optional user-consented daily counts, last 30 days. Access is audited. No private chat text, audio, passwords or tokens.</p>'+
     '<button type="button" class="btn btn-ghost" data-action="load-yuki-diagnostics" data-id="'+esc(u.id)+'">Load security summary</button>'+
     (diag?(diag.available?'<div class="admin-data-table"><table><tbody>'+labels.map(([k,label])=>'<tr><td>'+esc(label)+'</td><td>'+esc(String(diag.counts[k]))+'</td></tr>').join('')+'</tbody></table></div>':'<p class="subtitle">Optional diagnostics not enabled for this account.</p>'):'')+
+    '<hr><p class="subtitle">Only excerpts explicitly submitted by the user for support. Do not request or copy sensitive information. Access is audited.</p>'+
+    '<button type="button" class="btn btn-ghost" data-action="load-yuki-reports" data-id="'+esc(u.id)+'">Review user-submitted reports</button>'+
+    (Array.isArray(d.yukiReports)?(d.yukiReports.length?d.yukiReports.map(r=>'<div class="alert"><p>'+esc(r.excerpt)+'</p><small>'+esc(new Date(r.created_at*1000).toISOString())+'</small></div>').join(''):'<p class="subtitle">No active reports.</p>'):'')+
     '</div></section>';
 }
 

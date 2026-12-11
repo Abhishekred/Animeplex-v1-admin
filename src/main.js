@@ -9,7 +9,7 @@ import { installThemePicker } from './appearance.js';
 import { canManageUsers, usersPage, providersPage, loadAdminUsers, openAdminUser,
   loadAdminProviders, saveAdminProvider, changeAdminProvider, removeAdminProvider,
   setAdminUserSourcesAccess, updateAdminUser, deleteAdminUser,
-  setAdminUserProvider, setAdminUserBan, loadYukiDiagnostics }
+  setAdminUserProvider, setAdminUserBan, loadYukiDiagnostics, loadYukiReports }
   from './admin_management.js';
 import { multiProvidersPage, loadProviderRepositories, addProviderRepository, openProviderCatalogue,
   saveProviderSelection, removeProviderRepository, visibleProviderSources, PROVIDER_TYPES } from './provider_management.js';
@@ -1080,6 +1080,10 @@ document.addEventListener('click',async(e)=>{
       render();
       if(action==='edit-user') document.getElementById('edit-user-name')?.focus();
     } catch(error){toast(errorMessage(error),true);}
+    return;
+  }
+  if(action==='load-yuki-reports'){
+    try {await loadYukiReports(supabase,state,btn.dataset.id);render();}catch(error){toast(errorMessage(error),true);}
     return;
   }
   if(action==='load-yuki-diagnostics'){
