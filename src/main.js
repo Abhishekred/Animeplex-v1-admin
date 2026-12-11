@@ -1170,7 +1170,7 @@ document.addEventListener('click',async(e)=>{
     return;
   }
   const page=e.target.closest('[data-page]')?.dataset.page;
-  if(page&&['overview','releases','settings','controls','region','about','users','providers','catalogue'].includes(page)){
+  if(page&&['overview','releases','settings','controls','region','about','users','providers','catalogue','notifications'].includes(page)){
     if (['users','providers','catalogue','notifications'].includes(page) && !canManageUsers(state.member?.role)) {
       toast('Owner/admin permission required.',true);return;
     }
