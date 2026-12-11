@@ -205,6 +205,35 @@ function tableRows(rows, keys) {
     '</tr></thead><tbody>'+rows.map(row=>'<tr>'+keys.map(([k])=>
     '<td>'+col(row[k])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 }
+export async function loadYukiDiagnostics(db,state,id,fetcher=fetch) {
+  if(!canManageUsers(state.member?.role)||state.userDetail?.user?.id!==id)throw new Error('Open an authorized account profile first.');
+  const {data,error}=await db.auth.getSession();
+  if(error||!data?.session?.access_token)throw new Error('Sign in again.');
+  const response=await fetcher('https://animeplex-yuki.ttest.workers.dev/admin/diagnostics',{
+    method:'POST',credentials:'omit',cache:'no-store',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},
+    body:JSON.stringify({accountId:id}),
+  });
+  if(!response.ok)throw new Error('Yuki diagnostics unavailable or access denied.');
+  const payload=await response.json();
+  if(state.userDetail?.user?.id!==id)return;
+  const kinds=['chat','credential_block','feedback_good','feedback_bad'];
+  const counts=Object.fromEntries(kinds.map(k=>[k,0]));
+  if(payload.available===true&&Array.isArray(payload.counts)){
+    for(const row of payload.counts)if(kinds.includes(row?.kind)&&Number.isSafeInteger(row.hits)&&row.hits>=0)counts[row.kind]=row.hits;
+  }
+  state.userDetail.yukiDiagnostics={available:payload.available===true,counts};
+}
+function yukiDiagnosticsCard(d,u){
+  const diag=d.yukiDiagnostics;
+  const labels=[['chat','Chat requests'],['credential_block','Blocked credential outputs'],['feedback_good','Positive feedback'],['feedback_bad','Negative feedback']];
+  return '<section class="card" style="margin-top:16px"><div class="card-head"><h2>Yuki security diagnostics</h2></div><div class="card-body stack">'+
+    '<p class="subtitle">Optional user-consented daily counts, last 30 days. Access is audited. No private chat text, audio, passwords or tokens.</p>'+
+    '<button type="button" class="btn btn-ghost" data-action="load-yuki-diagnostics" data-id="'+esc(u.id)+'">Load security summary</button>'+
+    (diag?(diag.available?'<div class="admin-data-table"><table><tbody>'+labels.map(([k,label])=>'<tr><td>'+esc(label)+'</td><td>'+esc(String(diag.counts[k]))+'</td></tr>').join('')+'</tbody></table></div>':'<p class="subtitle">Optional diagnostics not enabled for this account.</p>'):'')+
+    '</div></section>';
+}
+
 export function usersPage(state) {
   if (!canManageUsers(state.member?.role)) return '<div class="alert warning">Owner/admin access required.</div>';
   if(state.userDetail) {
@@ -260,6 +289,7 @@ export function usersPage(state) {
       '<div class="card-body" style="display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap">'+
       '<p class="subtitle" style="max-width:540px;margin:0">Only this account can see Settings → Sources when enabled. All other users remain blocked.</p>'+
       '<button type="button" class="btn '+(d.sourcesAccess ? 'btn-ghost' : 'btn-primary')+'" data-action="toggle-sources-access" data-id="'+esc(u.id)+'" aria-pressed="'+(d.sourcesAccess ? 'true':'false')+'">'+(d.sourcesAccess ? 'Revoke access' : 'Grant Sources access')+'</button></div></section>'+
+      yukiDiagnosticsCard(d,u)+
       '<div class="alert">Only synced library metadata is shown, up to 100 recent rows per category. Passwords, session tokens and profile PINs are never accessible here.</div>'+
       sections.map(([title,rows,columns])=>'<section class="card" style="margin-top:20px"><div class="card-head"><h2>'+esc(title)+'</h2><span class="pill">'+count(rows?.length)+'</span></div><div class="card-body">'+tableRows(rows,columns)+'</div></section>').join('');
   }
