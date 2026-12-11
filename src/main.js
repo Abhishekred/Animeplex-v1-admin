@@ -641,6 +641,9 @@ function pushPage() {
     '<p>Project: animeplex-7361c · Topic: all (all subscribed devices)</p>'+
     '<form id="firebase-push"><label class="field-label">Title<input class="field" name="title" maxlength="100" required placeholder="AnimePlex"></label>'+
     '<label class="field-label">Message<textarea class="field" name="body" maxlength="500" required rows="4"></textarea></label>'+
+    '<label class="field-label">Open link (optional)<input class="field" type="url" name="link" maxlength="1800" placeholder="https://example.com"></label>'+
+    '<label class="field-label">Poster image URL (optional)<input class="field" type="url" name="poster" maxlength="1800" placeholder="https://example.com/poster.jpg"></label>'+
+    '<p>Use a public HTTPS JPG or PNG image under 1 MB. The link opens when the user taps the notification on a supported app version.</p>'+
     '<p id="firebase-push-status" role="status">Check sender before sending.</p>'+
     '<button type="button" class="btn" id="firebase-push-check">Check Firebase</button> '+
     '<button type="submit" class="btn btn-primary">Send to all devices</button></form></div></div>';
@@ -660,11 +663,14 @@ document.addEventListener('click',async e=>{
 async function sendFirebasePush(form){
   if(state.busy||!canManageUsers(state.member?.role))return;
   const fields=new FormData(form),title=String(fields.get('title')||'').trim(),body=String(fields.get('body')||'').trim();
+  const link=String(fields.get('link')||'').trim(),poster=String(fields.get('poster')||'').trim();
   if(!title||!body)return;
-  if(!window.confirm('Send this notification to ALL subscribed AnimePlex devices?'))return;
+  const valid=value=>{if(!value)return true;try{const u=new URL(value);return u.protocol==='https:'&&!!u.hostname&&!u.username&&!u.password&&value.length<=1800;}catch{return false;}};
+  if(!valid(link)||!valid(poster)){toast('Enter valid public HTTPS URLs.',true);return;}
+  if(!window.confirm('Send this notification to ALL subscribed AnimePlex devices?'+(link?'\nOpen link: '+link:'')+(poster?'\nPoster: '+poster:'')))return;
   const status=form.querySelector('#firebase-push-status'),button=form.querySelector('[type="submit"]');
   state.busy=true;if(button)button.disabled=true;if(status)status.textContent='Sending…';
-  try{const result=await invokePush({action:'send',confirm:true,id:crypto.randomUUID(),title,body});
+  try{const result=await invokePush({action:'send',confirm:true,id:crypto.randomUUID(),title,body,link,poster});
     if(status)status.textContent='Accepted by Firebase. Device delivery is not guaranteed.';toast('Firebase accepted the notification.');}
   catch(error){if(status)status.textContent=errorMessage(error);toast(errorMessage(error),true);}
   finally{state.busy=false;if(button)button.disabled=false;}

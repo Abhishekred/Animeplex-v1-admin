@@ -4,6 +4,13 @@ const origin="https://animeplex-admin-control.vercel.app";
 const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"authorization, apikey, content-type, x-client-info","content-type":"application/json","cache-control":"no-store","vary":"Origin"};
 const json=(v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers});
 const project="animeplex-7361c";
+function optionalHttps(value:unknown):string|null{
+ if(value===undefined||value===null||value==="")return null;
+ if(typeof value!=="string"||value.length>1800||/[\u0000-\u0020\u007f]/.test(value))throw Error("Invalid URL");
+ const u=new URL(value);
+ if(u.protocol!=="https:"||!u.hostname||u.username||u.password)throw Error("Invalid URL");
+ return u.href;
+}
 const b64=(v:Uint8Array)=>btoa(String.fromCharCode(...v)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const encode=(v:unknown)=>b64(new TextEncoder().encode(JSON.stringify(v)));
 async function accessToken(sa:{client_email:string;private_key:string}){
@@ -31,19 +38,23 @@ Deno.serve(async req=>{
   const raw=Deno.env.get("ANIMEPLEX_FIREBASE_SERVICE_ACCOUNT");
   let sa;try{sa=JSON.parse(raw||"null");}catch{}
   const ready=sa?.project_id===project&&sa?.type==="service_account"&&typeof sa?.client_email==="string"&&typeof sa?.private_key==="string";
-  const text=await req.text();if(text.length>4096)return json({error:"Request too large"},413);
+  const text=await req.text();if(text.length>8192)return json({error:"Request too large"},413);
   const input=JSON.parse(text);
   if(input?.action==="status")return json({ok:true,configured:!!ready,project,topic:"all"});
   if(!ready)return json({error:"Firebase sender credential not configured"},503);
   const title=typeof input?.title==="string"?input.title.trim():"",body=typeof input?.body==="string"?input.body.trim():"";
   if(input?.action!=="send"||input.confirm!==true||!title||title.length>100||!body||body.length>500||typeof input.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.id))return json({error:"Invalid notification"},400);
+  let link:string|null,poster:string|null;
+  try{link=optionalHttps(input.link);poster=optionalHttps(input.poster);}catch{return json({error:"Use valid HTTPS links and poster URLs"},400);}
   const {data:reserved,error:reserveError}=await db.rpc("reserve_animeplex_push",{p_id:input.id,p_actor:data.user.id,p_title:title,p_body:body});
   if(reserveError)return json({error:"Could not reserve audited send"},503);
   if(!reserved)return json({error:"Duplicate, permission changed, or send cooldown (30 seconds, max 10/hour)"},429);
   id=input.id;
+  const audit=await db.from("animeplex_push_requests").update({link_url:link,poster_url:poster}).eq("id",id);
+  if(audit.error)throw Error("Could not audit URLs");
   const token=await accessToken(sa);
   attempted=true;
-  const resp=await fetch("https://fcm.googleapis.com/v1/projects/"+project+"/messages:send",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({message:{topic:"all",notification:{title,body},android:{priority:"HIGH"}}}),signal:AbortSignal.timeout(12000)});
+  const resp=await fetch("https://fcm.googleapis.com/v1/projects/"+project+"/messages:send",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({message:{topic:"all",notification:{title,body,...(poster?{image:poster}:{})},data:{...(link?{url:link}:{}),...(poster?{image:poster}:{})},android:{priority:"HIGH",...(poster?{notification:{image:poster}}:{})}}}),signal:AbortSignal.timeout(12000)});
   const result=await resp.json().catch(()=>null);
   const accepted=resp.ok&&typeof result?.name==="string";
   const status=accepted?"accepted":resp.ok?"unknown":"failed";
