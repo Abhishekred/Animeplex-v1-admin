@@ -1,6 +1,7 @@
 import { addFallback, curatedPage, loadCurated, searchCurated, publishCurated, applyCatalogueProviders, publishedColumns, handleCuratedAction } from './curated_catalogue.js';
 
 import './style.css';
+import { announcementsPage, loadAnnouncements, saveAnnouncement, setAnnouncementActive } from './announcements.js';
 import './glass.css';
 import './control_manager.css';
 import './admin_management.css';
@@ -37,6 +38,7 @@ const state = {
   playerDraft: null, playerDirty: false, playerAllowCustom: true,
   regionDraft: null, regionDirty: false,
   error: '', loginError: '', mobileOpen: false,
+  announcements:[], announcementEditId:null,
   userRows: [], userSearch:'', userOffset:0, userCount:0, userDetail:null,
   managedProviders:[], editProviderId:null, providerRepositories:[],
   activeProviderRepoId:null, providerCatalog:[], providerSelection:new Set(),
@@ -152,7 +154,7 @@ function shell() {
         ${nav('Streaming region','region','globe')}
         ${nav('About page','about','globe')}
         ${nav('Update settings','settings','sliders')}
-        ${canManageUsers(state.member?.role) ? nav('Users','users','users') + nav('Provider sources','providers','layers') + nav('Catalogue','catalogue','grid') + nav('Notifications','notifications','bell') : ''}
+        ${canManageUsers(state.member?.role) ? nav('Users','users','users') + nav('Provider sources','providers','layers') + nav('Catalogue','catalogue','grid') + nav('Notifications','notifications','bell') + nav('Announcements','announcements','bell') : ''}
       </div>
       <div class="nav-spacer"></div>
       <div class="side-status"><div class="side-status-title"><i class="online-dot" style="${c.enabled ? '' : 'background:#e8aa5d;box-shadow:0 0 9px #e8aa5d6b'}"></i> ${esc(stateLabel)}</div>
@@ -165,13 +167,13 @@ function shell() {
     </aside>
     <main class="main">
       <div class="topbar"><div class="mobile-top"><button type="button" class="icon-btn" data-action="menu" aria-label="Open menu">${icon('menu',22)}</button></div>
-      <div class="breadcrumb"><span>AnimePlex</span> ${icon('arrow',13)} <strong>${state.page === 'overview' ? 'Overview' : state.page === 'releases' ? 'Releases' : state.page === 'controls' ? 'Player controls' : state.page === 'region' ? 'Streaming region' : state.page === 'about' ? 'About page' : state.page === 'notifications' ? 'Notifications' : state.page === 'catalogue' ? 'Catalogue' : state.page === 'users' ? 'Users' : state.page === 'providers' ? 'Provider sources' : 'Update settings'}</strong></div>
+      <div class="breadcrumb"><span>AnimePlex</span> ${icon('arrow',13)} <strong>${state.page === 'overview' ? 'Overview' : state.page === 'releases' ? 'Releases' : state.page === 'controls' ? 'Player controls' : state.page === 'region' ? 'Streaming region' : state.page === 'about' ? 'About page' : state.page === 'notifications' ? 'Notifications' : state.page === 'announcements' ? 'Announcements' : state.page === 'catalogue' ? 'Catalogue' : state.page === 'users' ? 'Users' : state.page === 'providers' ? 'Provider sources' : 'Update settings'}</strong></div>
       <div class="bar-actions">${themeButton}<span class="bar-time">${esc(new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}))}</span>
         <div class="bar-chip">${icon('shield',15)} Secure workspace</div>
       </div></div>
       <div class="content">
         ${state.error ? `<div class="alert warning" style="margin-bottom:22px">${icon('alert',19)} ${esc(state.error)}</div>` : ''}
-        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'notifications' ? pushPage() : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
+        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'notifications' ? pushPage() : state.page === 'announcements' ? announcementsPage(state) : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
       </div>
     </main></div>`;
 }
@@ -737,6 +739,7 @@ async function syncSession(user) {
   state.loading = true;
   render();
   try {
+    if(state.user?.id!==user?.id){state.announcements=[];state.announcementEditId=null;state.page='overview';}
     state.user = user;
     state.member = user ? await loadRole(user) : null;
     state.loginError = '';
@@ -950,6 +953,16 @@ async function login(form) {
   await syncSession(data.user);
 }
 document.addEventListener('submit',async(e)=>{
+  if(e.target.id==='announcement-draft'){
+    e.preventDefault();
+    if(state.busy||!canManageUsers(state.member?.role))return;
+    state.busy=true;
+    const button=e.target.querySelector('[type="submit"]');if(button)button.disabled=true;
+    try{await saveAnnouncement(supabase,state,new FormData(e.target));toast('Draft saved.');state.busy=false;render();}
+    catch(error){toast(errorMessage(error),true);}
+    finally{state.busy=false;if(button)button.disabled=false;}
+    return;
+  }
   if(e.target.id==='firebase-push'){e.preventDefault();await sendFirebasePush(e.target);return;}
   if(e.target.id==='yuki-model-upload'){e.preventDefault();await publishYukiModel(e.target);return;}
   if(e.target.id==='catalogue-remote-ui'){
@@ -1176,8 +1189,8 @@ document.addEventListener('click',async(e)=>{
     return;
   }
   const page=e.target.closest('[data-page]')?.dataset.page;
-  if(page&&['overview','releases','settings','controls','region','about','users','providers','catalogue','notifications'].includes(page)){
-    if (['users','providers','catalogue','notifications'].includes(page) && !canManageUsers(state.member?.role)) {
+  if(page&&['overview','releases','settings','controls','region','about','users','providers','catalogue','notifications','announcements'].includes(page)){
+    if (['users','providers','catalogue','notifications','announcements'].includes(page) && !canManageUsers(state.member?.role)) {
       toast('Owner/admin permission required.',true);return;
     }
     if(page==='catalogue') state.curatedLoading=true;
@@ -1189,6 +1202,7 @@ document.addEventListener('click',async(e)=>{
       }
       if(page==='users') await loadAdminUsers(supabase,state,state.userSearch,state.userOffset);
       if(page==='providers') await loadProviderRepositories(supabase,state);
+      if(page==='announcements'){state.announcementEditId=null;await loadAnnouncements(supabase,state);}
       render();
     } catch(error){state.error=errorMessage(error);render();}
     return;
@@ -1196,6 +1210,23 @@ document.addEventListener('click',async(e)=>{
   const btn=e.target.closest('[data-action]');
   if(!btn)return;
   const action=btn.dataset.action;
+  if(action.startsWith('announcement-')){
+    if(state.busy||!canManageUsers(state.member?.role))return;
+    if(action==='announcement-new'){state.announcementEditId=null;render();return;}
+    if(action==='announcement-edit'){
+      if(!state.announcements.some(row=>row.id===btn.dataset.id&&!row.is_active))return;
+      state.announcementEditId=btn.dataset.id;render();document.querySelector('#announcement-draft input[name="title"]')?.focus();return;
+    }
+    const publishing=action==='announcement-publish';
+    if((publishing||action==='announcement-pause')&&!window.confirm(publishing?'Publish this announcement for AnimePlex users?':'Pause this announcement? Existing device history will remain.'))return;
+    state.busy=true;
+    try{
+      if(action==='announcement-refresh')await loadAnnouncements(supabase,state);
+      if(publishing||action==='announcement-pause'){await setAnnouncementActive(supabase,state,btn.dataset.id,publishing);toast(publishing?'Announcement published.':'Announcement paused.');}
+    }catch(error){toast(errorMessage(error),true);}
+    finally{state.busy=false;render();}
+    return;
+  }
   if(['view-user','edit-user','user-back','user-prev','user-next','refresh-users'].includes(action)){
     try {
       if(action==='view-user'||action==='edit-user') await openAdminUser(supabase,state,btn.dataset.id);
@@ -1335,7 +1366,7 @@ document.addEventListener('click',async(e)=>{
   if(action==='delete')await deleteDraft();
   if(action==='logout'){
     await supabase.auth.signOut();
-    state.user=null;state.member=null;state.releases=[];state.userRows=[];state.userDetail=null;state.managedProviders=[];state.page='overview';state.loginError='';render();
+    state.user=null;state.member=null;state.announcements=[];state.announcementEditId=null;state.releases=[];state.userRows=[];state.userDetail=null;state.managedProviders=[];state.page='overview';state.loginError='';render();
   }
 });
 // HTML5 drag-and-drop supports both placement and reordering between lanes.
