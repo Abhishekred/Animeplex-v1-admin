@@ -173,7 +173,7 @@ function shell() {
       </div></div>
       <div class="content">
         ${state.error ? `<div class="alert warning" style="margin-bottom:22px">${icon('alert',19)} ${esc(state.error)}</div>` : ''}
-        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'notifications' ? pushPage() : state.page === 'announcements' ? announcementsPage(state) : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
+        ${state.page === 'overview' ? overview() : state.page === 'releases' ? releasePage() : state.page === 'controls' ? controlsPage() : state.page === 'region' ? regionPage() : state.page === 'about' ? aboutPage() : state.page === 'notifications' ? pushPage() : state.page === 'announcements' ? announcementsPage(state) + announcementDeleteControls() : state.page === 'catalogue' ? catalogueRemoteUiPage() + yukiModelPage() + curatedPage(state) : state.page === 'users' ? usersPage(state) : state.page === 'providers' ? multiProvidersPage(state) : settingsPage()}
       </div>
     </main></div>`;
 }
@@ -637,6 +637,13 @@ async function publishYukiModel(formElement) {
     await loadData({quiet:true});
   } catch(error) {toast(errorMessage(error),true);if(status)status.textContent='Upload failed. Retry.';}
   finally {state.busy=false;if(progress)progress.hidden=true;if(submit)submit.disabled=false;}
+}
+function announcementDeleteControls() {
+  if(!canManageUsers(state.member?.role))return '';
+  const inactive=(state.announcements||[]).filter(row=>!row.is_active);
+  if(!inactive.length)return '';
+  const buttons=inactive.map(row=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0"><span style="overflow-wrap:anywhere">${esc(row.title)}</span><button type="button" class="btn btn-danger btn-sm" data-action="announcement-delete" data-id="${esc(row.id)}"${state.busy?' disabled':''}>Delete</button></div>`).join('');
+  return `<section class="card" style="margin-top:24px"><div class="card-body"><h2>Delete inactive announcements</h2><p>Permanent deletion removes the Supabase record. Messages already stored on devices remain in local history. Pause a published announcement before deleting it.</p>${buttons}</div></section>`;
 }
 function pushPage() {
   return '<div class="card"><div class="card-body"><h2>Firebase push notifications</h2>'+
@@ -1212,6 +1219,20 @@ document.addEventListener('click',async(e)=>{
   const action=btn.dataset.action;
   if(action.startsWith('announcement-')){
     if(state.busy||!canManageUsers(state.member?.role))return;
+    if(action==='announcement-delete'){
+      const row=(state.announcements||[]).find(item=>item.id===btn.dataset.id&&!item.is_active);
+      if(!row)return;
+      if(!window.confirm('Permanently delete this inactive announcement? This cannot be undone.'))return;
+      state.busy=true;btn.disabled=true;
+      try{
+        const {error}=await supabase.rpc('animeplex_admin_delete_announcement',{p_id:row.id});
+        if(error)throw error;
+        if(state.announcementEditId===row.id)state.announcementEditId=null;
+        await loadAnnouncements(supabase,state);toast('Announcement deleted.');
+      }catch(error){toast(errorMessage(error),true);}
+      finally{state.busy=false;render();}
+      return;
+    }
     if(action==='announcement-new'){state.announcementEditId=null;render();return;}
     if(action==='announcement-edit'){
       if(!state.announcements.some(row=>row.id===btn.dataset.id&&!row.is_active))return;
